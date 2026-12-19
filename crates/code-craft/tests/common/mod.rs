@@ -203,7 +203,10 @@ pub fn run_with_input(mut c: Command, input: &[u8]) -> Output {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = c.spawn().unwrap();
-    child.stdin.take().unwrap().write_all(input).unwrap();
+    // A hook with no installed program can exit before reading the event.
+    if let Err(err) = child.stdin.take().unwrap().write_all(input) {
+        assert_eq!(err.kind(), std::io::ErrorKind::BrokenPipe, "{err}");
+    }
     child.wait_with_output().unwrap()
 }
 

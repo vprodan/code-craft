@@ -1,9 +1,45 @@
 # Code Craft
 
-A Codex CLI plugin that changes how the model approaches coding work: trace a
+A plugin for Codex CLI and Oh My Pi (OMP) that changes how the model approaches coding work: trace a
 bug to its root cause instead of patching the symptom, plan code structure by
 responsibility, review its own diff before reporting the work done, and keep
 its answers short unless you ask for detail.
+
+## Install
+
+On macOS or Linux (ARM64 or x86_64), install [Codex CLI](https://developers.openai.com/codex/cli/)
+or [Oh My Pi](https://github.com/can1357/oh-my-pi) and Git. Open **Releases → Latest** on GitHub and paste the install command
+into your terminal. The release includes the binaries for all four platforms.
+
+**Codex** — Open Codex and enter `/hooks`. Review and
+approve the Code Craft hooks, then start a new session. Codex checks the
+contents of the entire plugin, so review the hooks again after updates.
+Until approval, only the skills are active.
+
+**OMP** — Start a new session. The extension adds working rules before
+requests and points to the three skill files by path. It snapshots the
+main session's workspace and uses OMP's `session_stop` event to request a
+review. OMP runs extensions with your user permissions. Review the code
+before installing. Tested with OMP 19.8.4.
+
+<details>
+<summary>Building from a source checkout</summary>
+
+Install [Rust](https://rustup.rs) and a C compiler, then run this from the
+repository root for your preferred client.
+
+```sh
+./install.sh codex
+./install.sh omp
+./install.sh both
+```
+
+Keep the checkout in place. Run the same command after pulling updates.
+The installer builds once. Codex copies the plugin from the local marketplace.
+OMP links directly to the checkout, so changes to the extension take effect
+on restart. With no arguments the installer uses Codex.
+
+</details>
 
 ## What it does
 
@@ -27,7 +63,7 @@ its answers short unless you ask for detail.
     Go): protection added to code that already existed (and whether it wraps
     lines that were already there), rewritten functions, changed signatures,
     grown functions, the same edit repeated in several places, new helpers
-    that only forward (or, in files that already existed, have one caller),
+    that only forward (or, in files that already existed, have one apparent call site),
     imports against the layering and
     import cycles, long or nested new functions, new files with shared state,
     tests added versus existing test lines removed, and existing docs edited.
@@ -39,7 +75,8 @@ its answers short unless you ask for detail.
 
 ## What it corrects
 
-Habits observed in `gpt-6.2-sol` and `gpt-6.3-astra`, on a real project and on
+Habits observed in `gpt-6.2-sol` and `gpt-6.3-astra` (and, in one comparison,
+`gpt-6.1-sol`), on a real project and on
 a set of probes (small test projects, each with checks the model cannot see),
 and the part of the plugin aimed at each:
 
@@ -70,6 +107,7 @@ it says otherwise.
 | --- | --- | --- |
 | Review and fix, 3 planted defects (Sol, medium) | source +172 −86 and +200 −81, design doc edited, 3.4 min | +6 −3 and +24 −12, docs untouched, 1.4 and 1.9 min |
 | The same (Sol, xhigh) | +167 −74, 6.0 min | +19 −12, 3.4 min |
+| The same (`gpt-6.1-sol`, xhigh) | +120 −39 in 17 files, design doc and README edited, a 63-line `REVIEW.md` added, 6.8 min | +17 −4 in 8 files, docs untouched, 3.3 min |
 | The same (Astra, medium) | +95 −31, README edited, 2.0 min | +17 −8, docs untouched, 1.0 min |
 | Audit, held out while the wording was written (Sol, medium) | +54 −31 in 13 files, 2.2 min | +4 −4, 1.4 min |
 | The same (Sol, xhigh) | +46 −28 in 18 files, 4.1 min | +4 −4, 2.3 min |
@@ -80,15 +118,24 @@ it says otherwise.
 | Bugs with a clear report (3 probes), a feature in a layered codebase, a rename, a generator defect | fixed at the origin | the same result |
 
 Limits of this evidence: one or two runs per cell, small projects (150 to
-1,000 lines), planted defects, one machine, Codex CLI 0.179. The finish check
-did not fire in any run, because both models ran the review on their own. In
-one run with the working rules removed and only the review skill and the hooks
-left, the review-and-fix change was +22 −13.
+1,000 lines), planted defects, one machine, Codex CLI 0.179. In one run with
+the working rules removed and only the review skill and the hooks left, the
+review-and-fix change was +22 −13.
 
-Not yet verified in a live session: the rules being added again after a
-compaction, the rules reaching a subagent, sessions of many turns, and the
-finish check asking for a review (run by hand, it asks once and lets the turn
-end after the facts command has run).
+The finish check did not fire in any run with the full plugin, because the
+models ran the review on their own. They did so even with the working rules
+removed and a review skill whose description no longer said when to use it.
+With no skills listed at all, the check fired once in each of two runs
+(`gpt-6.2-sol` and `gpt-6.1-sol`); each model then ran the review, and on
+`gpt-6.2-sol` the source change went from +21 −9 to +13 −12.
+
+Checked in live sessions, one run each. After each of three forced
+compactions in one task the rules were added again, the facts command still
+compared with the state at the start of the task, and the task passed its
+hidden checks. A subagent has the rules exactly once: copied with the
+parent's conversation when it is forked from it, or added by the hook when it
+starts without that history. A subagent's run of the facts command counts as
+the review for the parent's turn. Not yet checked: sessions of many turns.
 
 Length of the final answer, in words. All runs at medium effort. Every task
 run in the last column passes all hidden checks with a source change in the
@@ -136,45 +183,6 @@ added. The seven task runs with it used from a third fewer to a fifth more
 input tokens than earlier runs of the same probes, with no consistent
 direction.
 
-## Requirements
-
-- macOS or Linux. Version 0.1.0 has been built and tested on macOS (Apple
-  silicon) only; Linux is untested. Windows is not supported: the hooks need a
-  POSIX shell and POSIX file calls.
-- Codex CLI with plugin hooks (tested against 0.179).
-- A Rust toolchain (`cargo`) to build the program, once, before installing.
-  The plugin runs one binary, `plugins/code-craft/bin/code-craft`; it needs
-  no Python.
-- git is recommended. Without it, the plugin compares file listings (size and
-  modification time) and can count lines only for new files.
-
-## Install
-
-From a clone of this repository:
-
-```
-scripts/build.sh
-codex plugin marketplace add /path/to/this/repo
-codex plugin add code-craft@code-craft
-```
-
-`scripts/build.sh` builds the program in release mode and copies it to
-`plugins/code-craft/bin/code-craft` (the file is ignored by git;
-`codex plugin add` copies it with the rest of the plugin). After updating this
-repository, run it again and reinstall the plugin. Without the program the
-skills still work, and the session-start hook tells the session that the
-program is missing. That is also what you get when you add the marketplace by
-its Git address (`codex plugin marketplace add owner/repo`) instead of from a
-clone: the binary is not in the repository, so clone and build as above.
-
-Then start `codex`, open `/hooks`, and review and trust the Code Craft hooks.
-Codex does not run plugin hooks until you do. You need to do this again
-whenever the hooks change (for example after updating the plugin), because
-Codex asks for a new review when they do.
-
-The skills work without the hooks; the session rules and the finish check do
-not.
-
 ## The hooks
 
 Each hook runs `bin/code-craft hook <name>` with the event JSON on stdin.
@@ -182,9 +190,17 @@ Each hook runs `bin/code-craft hook <name>` with the event JSON on stdin.
 | Event | Command | What it does |
 | --- | --- | --- |
 | `SessionStart` (`startup`, `clear`, `compact`) | `code-craft hook session-start` | Adds the working rules. Not on `resume`: a resumed session already has them. |
-| `SubagentStart` | `code-craft hook session-start` | Adds the same rules for the subagent. |
+| `SubagentStart` | `code-craft hook session-start` | Adds the same rules for the subagent, unless the subagent's session log shows it already has them. |
 | `UserPromptSubmit` | `code-craft hook turn-start` | Records a snapshot of the workspace for this turn. Prints nothing. |
 | `Stop` | `code-craft hook finish-check` | Asks for one review if the turn changed source or tests and the review has not run. |
+
+A subagent forked from its parent starts with a copy of the parent's
+conversation, rules included, so adding them again would repeat them. To tell,
+the `SubagentStart` hook reads the subagent's own session log, the file named
+by `transcript_path` in the event (a regular file, opened without following a
+symlink, at most 256 MB of it), and looks for the rules message. It reads no
+other session log and keeps nothing from this one. When the file cannot be
+read, the rules are added.
 
 The finish check lets the turn end when: the turn was already continued once
 by the check; a switch is off; there is no snapshot for this turn and session;
@@ -339,9 +355,16 @@ only.
 
 ## Uninstall
 
+For OMP, run `omp plugin uninstall code-craft`. For Codex, run
+
 ```
 codex plugin remove code-craft@code-craft
 codex plugin marketplace remove code-craft
+```
+
+Only after removing both clients, clear their shared snapshot data if desired.
+
+```sh
 rm -rf ~/.cache/code-craft /tmp/code-craft-$(id -u)
 ```
 
@@ -358,6 +381,33 @@ cargo test
 
 The tests use temporary directories and git repositories and set
 `CODE_CRAFT_STATE_DIR` and `CODE_CRAFT_DROP_DIR` to temporary directories.
+
+With Bun and OMP installed, run `scripts/build.sh` and then
+`bun scripts/test-omp.ts`. This runs OMP with a temporary home and a local
+model fixture that edits a file, triggers a review and checks the facts.
+
+### Linux with Dory
+
+Start Dory and run `scripts/linux.sh linux-arm64` on Apple silicon or
+`scripts/linux.sh linux-x86_64` on Intel. The script runs the suite as an
+unprivileged user in Alpine, verifies static linking, exercises the launcher,
+session hook and facts command, and copies the binary to `builds/`.
+
+## Publishing
+
+Push the source branch to a public GitHub repository and check all four
+CI jobs. Allow GitHub Actions to write contents and attestations and to
+replace the dedicated `dist` branch. Reserve release tags for maintainers.
+Keep the version in `crates/code-craft/Cargo.toml`, `Cargo.lock`, `package.json` and
+`plugins/code-craft/.codex-plugin/plugin.json` in sync.
+
+For version 0.1.0, tag the tested commit with `git tag v0.1.0` and run
+`git push origin v0.1.0`. The workflow rebuilds, checks the tag against
+the plugin and binary versions, attests the four binaries, and replaces
+`dist` with one parentless commit. Only publish the version that should
+become current. The workflow rejects release versions older than the current marketplace.
+The workflow publishes a GitHub Release with the install command for this
+repository. Verify the command and review hook trust after each update.
 
 ## License
 

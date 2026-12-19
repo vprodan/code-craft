@@ -331,7 +331,7 @@ fn existing_section(f: &Findings) -> Vec<String> {
     list(
         &mut out,
         format!(
-            "new helpers ({}); inline one that only forwards or has a single caller",
+            "new helpers ({}); verify usage before inlining",
             f.new_helpers.len()
         ),
         f.new_helpers
@@ -340,7 +340,7 @@ fn existing_section(f: &Findings) -> Vec<String> {
                 (Some(t), _) => format!("{}:{}  {}  only forwards to {t}", h.path, h.line, h.name),
                 (None, Some(site)) => {
                     format!(
-                        "{}:{}  {}  {}, called only from {site}",
+                        "{}:{}  {}  {}, one possible call found at {site}",
                         h.path,
                         h.line,
                         h.name,
@@ -850,7 +850,7 @@ mod tests {
             "    snapkeep/policy.py:133  _prune_series  was (root, label, plan, dry_run=False), now (root, label, plan, *, dry_run)\n",
             "    snapkeep/policy.py:50  _files_on_disk  was (data_dir), now (data_dir, follow_links=False)  new optional boolean: follow_links; removed: x",
             "  functions grown (1); check that each still does one thing\n    snapkeep/policy.py:40  render  now 140 lines (+45), 6 functions defined inside it",
-            "  new helpers (1); inline one that only forwards or has a single caller\n    snapkeep/policy.py:300  removeItemOrThrow  only forwards to fm.removeItem",
+            "  new helpers (1); verify usage before inlining\n    snapkeep/policy.py:300  removeItemOrThrow  only forwards to fm.removeItem",
             "In new code\n  long or nested functions (1); split what has more than one job\n    snapkeep/policy.py:5  run  130 lines, 8 functions defined inside it, nesting depth 5",
         ] {
             assert!(text.contains(line), "missing {line:?} in\n{text}");
@@ -1089,7 +1089,7 @@ mod tests {
         };
         let findings = compute(&files, &project);
         let text = render_with(files, findings);
-        assert!(text.contains("  new helpers (2); inline one that only forwards or has a single caller\n    src/store.js:40  pad  4 lines, called only from src/store.js:90\n    scripts/probe.js:30  wrap  only forwards to fs.readFileSync"), "{text}");
+        assert!(text.contains("  new helpers (2); verify usage before inlining\n    src/store.js:40  pad  4 lines, one possible call found at src/store.js:90\n    scripts/probe.js:30  wrap  only forwards to fs.readFileSync"), "{text}");
         assert!(!text.contains("trim"), "{text}");
     }
 

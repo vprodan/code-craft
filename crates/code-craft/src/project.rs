@@ -97,7 +97,7 @@ fn is_definition(before: &[u8]) -> bool {
     start < before.len() && matches!(word, b"def" | b"function" | b"func" | b"fn" | b"fun")
 }
 
-/// Call sites (`path:line`) of each candidate, or None when the time ran out.
+/// Call sites (`path:line`) of each candidate, or None if a scan limit was reached.
 /// Candidates: (qualified name, defining path, first line, last line).
 pub fn call_sites(
     ws: &Workspace,
@@ -118,8 +118,11 @@ pub fn call_sites(
     let files: Vec<Vec<u8>> = workspace_files(ws)
         .into_iter()
         .filter(|p| matches!(classify(&lossy(p)), Kind::Source | Kind::Test))
-        .take(CALL_SITE_MAX_FILES)
+        .take(CALL_SITE_MAX_FILES + 1)
         .collect();
+    if files.len() > CALL_SITE_MAX_FILES {
+        return None;
+    }
     for raw in files {
         if started.elapsed() > CALL_SITE_BUDGET {
             return None;
@@ -142,14 +145,18 @@ pub fn call_sites(
             if b != b'(' {
                 continue;
             }
-            let mut s = i;
+            let mut end = i;
+            while end > 0 && matches!(data[end - 1], b' ' | b'\t') {
+                end -= 1;
+            }
+            let mut s = end;
             while s > 0 && is_ident(data[s - 1]) {
                 s -= 1;
             }
-            if s == i {
+            if s == end {
                 continue;
             }
-            let Ok(name) = std::str::from_utf8(&data[s..i]) else {
+            let Ok(name) = std::str::from_utf8(&data[s..end]) else {
                 continue;
             };
             if is_definition(&data[..s]) {

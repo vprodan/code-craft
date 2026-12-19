@@ -521,3 +521,16 @@ fn usage_and_version() {
     let out = t.cmd(&["hook", "nonsense"]).output().unwrap();
     assert_eq!(out.status.code(), Some(0));
 }
+
+#[test]
+fn spaced_calls_count_when_checking_new_helpers() {
+    let t = Tmp::new();
+    let repo = t.repo("r", &[("a.py", "x = 0\n")]);
+    let first = "def pad(value):\n    return value + 1\nx = pad(2)\n";
+    write(&repo, "a.py", first);
+    assert!(t
+        .facts_text(&repo)
+        .contains("one possible call found at a.py:3"));
+    write(&repo, "a.py", &format!("{first}y = pad (3)\n"));
+    assert!(!t.facts_text(&repo).contains("one possible call"));
+}

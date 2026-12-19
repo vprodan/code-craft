@@ -4,3 +4,6 @@ target/
 /plugins/code-craft/bin/code-craft
 # The eval probes and their harness are kept out of the repository.
 /evals/
+/plugins/code-craft/bin/code-craft-*
+/dist/
+/builds/

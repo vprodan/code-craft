@@ -1,0 +1,95 @@
+name: Code Craft
+on:
+  pull_request:
+  push:
+    branches-ignore: [dist]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04, platform: linux-x86_64}
+          - {runner: ubuntu-24.04-arm, platform: linux-arm64}
+          - {runner: macos-15, platform: macos-arm64}
+          - {runner: macos-15-intel, platform: macos-x86_64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: scripts/linux.sh "$PLATFORM"
+      - if: runner.os == 'macOS'
+        run: |
+          rustup default stable
+          scripts/test-build.sh "$PLATFORM"
+          mkdir builds
+          cp "plugins/code-craft/bin/code-craft-$PLATFORM" builds/
+      - if: matrix.platform == 'macos-arm64'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - if: matrix.platform == 'macos-arm64'
+        run: |
+          bun install -g @oh-my-pi/pi-coding-agent@19.8.4
+          bun scripts/test-omp.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ matrix.platform }}
+          path: builds/code-craft-${{ matrix.platform }}
+          if-no-files-found: error
+
+  package:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    concurrency: code-craft-dist
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: builds
+          merge-multiple: true
+      - run: scripts/package.sh "$GITHUB_REF_NAME"
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: builds/code-craft-*
+      - name: Replace dist with a single marketplace commit
+        run: |
+          old=$(git ls-remote origin refs/heads/dist | cut -f1)
+          if [ -n "$old" ]; then
+            git fetch --depth=1 origin "$old"
+            current=v$(git show "$old:package.json" | jq -er .version)
+            if [ "$current" = "$GITHUB_REF_NAME" ]; then
+              echo "Marketplace already at $current"
+              exit 0
+            fi
+            printf '%s\n' "$current" "$GITHUB_REF_NAME" | sort -V -C || {
+              echo "Refusing to replace $current with $GITHUB_REF_NAME"
+              exit 1
+            }
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_INDEX_FILE="$RUNNER_TEMP/dist.index"
+          git --work-tree="$PWD/dist" add -f -- .
+          commit=$(git commit-tree "$(git write-tree)" -m "Code Craft $GITHUB_REF_NAME ($GITHUB_SHA)")
+          git push --force-with-lease="refs/heads/dist:$old" origin "$commit:refs/heads/dist"
+      - name: Publish installation instructions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Code Craft $GITHUB_REF_NAME" --notes-file dist/README.md

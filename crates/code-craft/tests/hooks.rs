@@ -37,6 +37,177 @@ fn subagent_start_names_its_event() {
     assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SubagentStart");
 }
 
+// ------------------------------------------- SubagentStart and the transcript
+
+fn rules_record(role: &str) -> String {
+    serde_json::json!({
+        "timestamp": "2026-12-19T10:00:00Z",
+        "ordinal": 11,
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "id": "msg_1",
+            "role": role,
+            "content": [{"type": "input_text", "text": rules()}],
+        }
+    })
+    .to_string()
+}
+
+fn other_record(text: &str) -> String {
+    serde_json::json!({
+        "type": "response_item",
+        "payload": {
+            "type": "message",
+            "role": "user",
+            "content": [{"type": "input_text", "text": text}],
+        }
+    })
+    .to_string()
+}
+
+fn subagent_event(t: &Tmp, transcript: Option<&str>) -> String {
+    let extra = transcript.map_or(String::new(), |p| {
+        format!("\"transcript_path\": {}", serde_json::to_string(p).unwrap())
+    });
+    // The common event already carries a (relative to nothing real) transcript
+    // path; replace it so that only the requested one is present.
+    let base = event("SubagentStart", &t.path, "t", "");
+    let mut v: serde_json::Value = serde_json::from_str(&base).unwrap();
+    v.as_object_mut().unwrap().remove("transcript_path");
+    let mut text = v.to_string();
+    if !extra.is_empty() {
+        text.pop();
+        text.push_str(&format!(", {extra}}}"));
+    }
+    text
+}
+
+/// The answer's `additionalContext`, or None when the hook printed nothing.
+fn added_context(out: &std::process::Output) -> Option<String> {
+    assert_eq!(out.status.code(), Some(0));
+    if out.stdout.is_empty() {
+        return None;
+    }
+    let v = json(&String::from_utf8(out.stdout.clone()).unwrap());
+    v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .map(str::to_string)
+}
+
+fn subagent(t: &Tmp, transcript: Option<&str>) -> Option<String> {
+    let out = t.hook("session-start", &subagent_event(t, transcript), &[]);
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+    let got = added_context(&out);
+    assert_eq!(t.errors_log(), "", "nothing is logged");
+    got
+}
+
+fn transcript(t: &Tmp, name: &str, lines: &[String]) -> String {
+    let mut text = lines.join("\n");
+    text.push('\n');
+    write(&t.path, name, &text).to_string_lossy().into_owned()
+}
+
+#[test]
+fn subagent_start_adds_nothing_when_the_transcript_holds_the_rules() {
+    let t = Tmp::new();
+    let path = transcript(
+        &t,
+        "t.jsonl",
+        &[other_record("hello"), rules_record("developer")],
+    );
+    assert_eq!(subagent(&t, Some(&path)), None);
+}
+
+#[test]
+fn subagent_start_adds_the_rules_when_the_transcript_lacks_them() {
+    let t = Tmp::new();
+    let path = transcript(&t, "t.jsonl", &[other_record("hello"), other_record("bye")]);
+    assert_eq!(subagent(&t, Some(&path)), Some(rules()));
+}
+
+#[test]
+fn only_a_developer_message_counts_as_the_rules() {
+    let t = Tmp::new();
+    let output = serde_json::json!({
+        "type": "response_item",
+        "payload": {"type": "custom_tool_call_output", "call_id": "c",
+                    "output": [{"type": "input_text", "text": rules()}]}
+    })
+    .to_string();
+    for (name, record) in [
+        ("tool", output),
+        ("user", rules_record("user")),
+        ("assistant", rules_record("assistant")),
+    ] {
+        let path = transcript(&t, &format!("{name}.jsonl"), &[record]);
+        assert_eq!(subagent(&t, Some(&path)), Some(rules()), "{name}");
+    }
+}
+
+#[test]
+fn an_unusable_transcript_path_means_the_rules_are_added() {
+    let t = Tmp::new();
+    let good = transcript(&t, "good.jsonl", &[rules_record("developer")]);
+    assert_eq!(subagent(&t, None), Some(rules()), "no path");
+    assert_eq!(subagent(&t, Some("good.jsonl")), Some(rules()), "relative");
+    let missing = t.join("missing.jsonl").to_string_lossy().into_owned();
+    assert_eq!(subagent(&t, Some(&missing)), Some(rules()), "missing");
+    let link = t.join("link.jsonl");
+    std::os::unix::fs::symlink(&good, &link).unwrap();
+    let link = link.to_string_lossy().into_owned();
+    assert_eq!(subagent(&t, Some(&link)), Some(rules()), "symlink");
+    assert_eq!(subagent(&t, Some(&good)), None, "the target itself works");
+    let fifo = t.join("fifo.jsonl");
+    let c = std::ffi::CString::new(fifo.to_string_lossy().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    let fifo = fifo.to_string_lossy().into_owned();
+    let started = Instant::now();
+    assert_eq!(subagent(&t, Some(&fifo)), Some(rules()), "fifo");
+    assert!(started.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn session_start_ignores_the_transcript() {
+    let t = Tmp::new();
+    let path = transcript(&t, "t.jsonl", &[rules_record("developer")]);
+    for source in ["startup", "compact"] {
+        let extra = format!(
+            "\"transcript_path\": {}, \"source\": \"{source}\"",
+            serde_json::to_string(&path).unwrap()
+        );
+        let out = t.hook(
+            "session-start",
+            &event("SessionStart", &t.path, "", &extra),
+            &[],
+        );
+        assert_eq!(added_context(&out), Some(rules()), "{source}");
+    }
+}
+
+#[test]
+fn malformed_and_cut_lines_are_skipped() {
+    let t = Tmp::new();
+    let record = rules_record("developer");
+    let text = format!(
+        "not json {{\n{record}\n{}",
+        &record[..record.len() / 2] // the last line is cut, with no newline
+    );
+    let path = write(&t.path, "t.jsonl", &text)
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(subagent(&t, Some(&path)), None);
+}
+
+#[test]
+fn the_rules_after_a_huge_line_are_still_found() {
+    let t = Tmp::new();
+    let huge = other_record(&"x".repeat(2 * 1024 * 1024));
+    let path = transcript(&t, "t.jsonl", &[huge, rules_record("developer")]);
+    assert_eq!(subagent(&t, Some(&path)), None);
+}
+
 #[test]
 fn garbage_stdin_fails_open_with_one_log_line() {
     let t = Tmp::new();

@@ -38,7 +38,7 @@ fn age_link(path: &Path, secs: i64) {
         .unwrap()
         .as_secs() as i64;
     let t = libc::timeval {
-        tv_sec: (now - secs) as libc::time_t,
+        tv_sec: (now - secs) as _,
         tv_usec: 0,
     };
     assert_eq!(unsafe { libc::lutimes(c.as_ptr(), [t, t].as_ptr()) }, 0);

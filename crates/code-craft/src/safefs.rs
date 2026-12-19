@@ -44,7 +44,9 @@ fn unsafe_file(what: &str) -> Error {
 /// Random lowercase hex, for temporary names.
 pub fn random_hex(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
-    let ok = unsafe { libc::getentropy(buf.as_mut_ptr() as *mut libc::c_void, buf.len()) } == 0;
+    let ok = File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut buf))
+        .is_ok();
     if !ok {
         let t = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -68,6 +70,19 @@ pub fn read_file(path: &Path, max: u64) -> Option<Vec<u8>> {
     let c = cstr(path.as_os_str().as_bytes()).ok()?;
     let fd = unsafe { libc::open(c.as_ptr(), open_flags_read()) };
     read_fd(fd, max, false)
+}
+
+/// Open a regular file for streaming without following a symlink at the last
+/// step and without blocking on a FIFO; None for anything else.
+pub fn open_regular(path: &Path) -> Option<File> {
+    let c = cstr(path.as_os_str().as_bytes()).ok()?;
+    let fd = unsafe { libc::open(c.as_ptr(), open_flags_read()) };
+    if fd < 0 {
+        return None;
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+    let st = fstat(fd.as_raw_fd()).ok()?;
+    (file_type(&st) == libc::S_IFREG).then(|| File::from(fd))
 }
 
 fn read_fd(fd: RawFd, max: u64, own: bool) -> Option<Vec<u8>> {

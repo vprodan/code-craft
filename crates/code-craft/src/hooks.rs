@@ -13,7 +13,7 @@ use crate::snapshot::{self, os, Snapshot, Store, Workspace, KIND_GIT};
 use crate::state::{self, set_stage, ReviewRecord, TurnRecord};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::io::{Read, Write};
+use std::io::{BufRead, Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -170,7 +170,7 @@ pub fn run(hook: Hook) -> i32 {
         let off = switched_off(SWITCH_ALL);
         match hook {
             Hook::SessionStart if off => Ok(None),
-            Hook::SessionStart => session_start(&event).map(Some),
+            Hook::SessionStart => session_start(&event),
             Hook::TurnStart => turn_start(&event, off).map(|_| None),
             Hook::FinishCheck if off => Ok(None),
             Hook::FinishCheck => finish_check(&event).map(|v| Some(v.to_string())),
@@ -240,16 +240,81 @@ fn event_cwd(event: &Value) -> Res<PathBuf> {
     }
 }
 
-pub fn session_start(event: &Value) -> Res<String> {
+/// Most of a transcript that `transcript_has_rules` reads.
+const MAX_TRANSCRIPT_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Whether the subagent's own transcript (JSON Lines, an inherited
+/// conversation already in it) holds a developer message that starts with the
+/// rules' heading. Any failure to open or read means no.
+fn transcript_has_rules(event: &Value, rules: &str) -> bool {
+    let heading = rules.lines().next().unwrap_or("").trim();
+    let Some(path) = str_field(event, "transcript_path")
+        .map(Path::new)
+        .filter(|p| p.is_absolute())
+    else {
+        return false;
+    };
+    if heading.is_empty() {
+        return false;
+    }
+    let Some(file) = crate::safefs::open_regular(path) else {
+        return false;
+    };
+    let quoted = serde_json::to_string(heading).unwrap_or_default();
+    let needle = quoted.trim_matches('"').as_bytes();
+    if needle.is_empty() {
+        return false;
+    }
+    let mut reader = std::io::BufReader::new(file.take(MAX_TRANSCRIPT_BYTES));
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => return false,
+            Ok(_) => {}
+        }
+        let mentions = line
+            .windows(needle.len())
+            .any(|w| w[0] == needle[0] && w == needle);
+        if mentions && is_rules_record(&line, heading) {
+            return true;
+        }
+    }
+}
+
+/// A `response_item` developer message with a text starting with `heading`.
+fn is_rules_record(line: &[u8], heading: &str) -> bool {
+    let Ok(record) = serde_json::from_slice::<Value>(line) else {
+        return false;
+    };
+    let payload = &record["payload"];
+    record["type"] == "response_item"
+        && payload["type"] == "message"
+        && payload["role"] == "developer"
+        && payload["content"].as_array().map_or(false, |items| {
+            items.iter().any(|item| {
+                item["text"]
+                    .as_str()
+                    .map_or(false, |t| t.trim_start().starts_with(heading))
+            })
+        })
+}
+
+/// The rules as context; for a subagent whose inherited conversation already
+/// holds them, nothing.
+pub fn session_start(event: &Value) -> Res<Option<String>> {
     set_stage("context");
     let name = str_field(event, "hook_event_name")
         .filter(|n| CONTEXT_EVENTS.contains(n))
         .unwrap_or("SessionStart");
     let rules = read_context("session-rules.md")?;
-    Ok(
+    if name == "SubagentStart" && transcript_has_rules(event, &rules) {
+        return Ok(None);
+    }
+    Ok(Some(
         json!({"hookSpecificOutput": {"hookEventName": name, "additionalContext": rules}})
             .to_string(),
-    )
+    ))
 }
 
 /// The private state directory and this workspace's directory in it; None

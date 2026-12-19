@@ -573,7 +573,7 @@ mod tests {
             tv_sec: (SystemTime::now() - Duration::from_secs(2 * 3600))
                 .duration_since(UNIX_EPOCH)
                 .unwrap()
-                .as_secs() as libc::time_t,
+                .as_secs() as _,
             tv_nsec: 0,
         };
         let times = [old_time, old_time];
