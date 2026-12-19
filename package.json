@@ -1,0 +1,8 @@
+{
+  "name": "code-craft",
+  "version": "0.1.0",
+  "private": true,
+  "omp": {
+    "extensions": ["./omp.ts"]
+  }
+}

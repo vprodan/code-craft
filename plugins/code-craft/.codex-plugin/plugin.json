@@ -1,0 +1,16 @@
+{
+  "name": "code-craft",
+  "version": "0.1.0",
+  "description": "Trace bugs to their root cause, plan code structure by responsibility, and review your own diff before finishing.",
+  "license": "MIT",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Code Craft",
+    "shortDescription": "Root causes, clear structure, self-review",
+    "longDescription": "Adds working rules at session start, three skills (find-root-cause, plan-code-structure, review-own-diff), and a check that asks for one review of the diff before a turn that changed code ends.",
+    "developerName": "Code Craft",
+    "category": "Developer Tools",
+    "capabilities": ["Read"]
+  }
+}
