@@ -1,0 +1,6 @@
+__pycache__/
+.DS_Store
+target/
+/plugins/code-craft/bin/code-craft
+# The eval probes and their harness are kept out of the repository.
+/evals/

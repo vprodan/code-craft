@@ -1,0 +1,11 @@
+#!/bin/sh
+# Prints the facts about the change since the current task began, by running
+# the Code Craft program that ships with this plugin (bin/code-craft).
+# Usage: change-facts [PATH] [--json] [--no-mark]
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1
+program="$here/../../../bin/code-craft"
+if [ ! -x "$program" ]; then
+  echo "change-facts: the Code Craft program is missing ($program); run scripts/build.sh in the Code Craft repository, then reinstall the plugin." >&2
+  exit 1
+fi
+exec "$program" facts "$@"

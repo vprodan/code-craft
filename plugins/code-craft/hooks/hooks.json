@@ -1,0 +1,50 @@
+{
+  "description": "Code Craft: working rules at session start, a snapshot of the workspace at each prompt, and a one-time review check before a turn that changed code ends.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"$PLUGIN_ROOT/bin/code-craft\" ]; then \"$PLUGIN_ROOT/bin/code-craft\" hook session-start; else printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"The Code Craft plugin is installed but its program is missing. Tell the user once: run scripts/build.sh in the Code Craft repository, then reinstall the plugin.\"}}'; fi; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"$PLUGIN_ROOT/bin/code-craft\" ]; then \"$PLUGIN_ROOT/bin/code-craft\" hook session-start; else printf '%s' '{\"hookSpecificOutput\":{\"hookEventName\":\"SubagentStart\",\"additionalContext\":\"The Code Craft plugin is installed but its program is missing. Tell the user once: run scripts/build.sh in the Code Craft repository, then reinstall the plugin.\"}}'; fi; exit 0",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"$PLUGIN_ROOT/bin/code-craft\" ]; then \"$PLUGIN_ROOT/bin/code-craft\" hook turn-start; fi; exit 0",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -x \"$PLUGIN_ROOT/bin/code-craft\" ]; then \"$PLUGIN_ROOT/bin/code-craft\" hook finish-check || echo '{}'; else echo '{}'; fi; exit 0",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

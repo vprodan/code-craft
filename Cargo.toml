@@ -1,0 +1,13 @@
+[workspace]
+members = ["crates/*"]
+resolver = "2"
+
+# Small, fast-starting binary. Unwinding stays on: the hooks catch panics to fail open.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "unwind"
+# Cargo would strip debug info itself with rust-objcopy, which fails on this
+# toolchain (it cannot load libLLVM.dylib); scripts/build.sh strips instead.
+strip = false

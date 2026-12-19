@@ -1,0 +1,19 @@
+[package]
+name = "code-craft"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Hooks and change facts for the Code Craft Codex plugin."
+
+[[bin]]
+name = "code-craft"
+path = "src/main.rs"
+
+[dependencies]
+codecraft-syntax = { path = "../codecraft-syntax" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+libc = "0.2"
+sha2 = "0.10"
+similar = { version = "2", default-features = false }
