@@ -16,7 +16,9 @@ else
   exit 1
 fi
 
-"$cargo" build --release --locked --manifest-path "$repo/Cargo.toml" -p code-craft
+# The output directory is named here, so a CARGO_TARGET_DIR or build.target-dir
+# setting does not move the binary away from where the copy below looks for it.
+"$cargo" build --release --locked --manifest-path "$repo/Cargo.toml" --target-dir "$repo/target" -p code-craft
 mkdir -p "$repo/plugins/code-craft/bin"
 rm -f "$repo/plugins/code-craft/bin/code-craft.tmp"
 cp "$repo/target/release/code-craft" "$repo/plugins/code-craft/bin/code-craft.tmp"
