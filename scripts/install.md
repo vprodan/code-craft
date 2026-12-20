@@ -1,23 +1,29 @@
-## Install Code Craft
+## Install Code Craft from GitHub
 
-Choose your client on macOS or Linux (ARM64 or x86_64).
-Both commands track the latest release, even on older release pages.
+Install Git and your client first. These commands install the latest
+prebuilt release for macOS or Linux on ARM64 or x86_64, regardless of
+which release page you opened.
 
 ### Codex CLI
 
 ```sh
-codex plugin marketplace add OWNER/REPO@dist && codex plugin add code-craft@code-craft
+codex plugin marketplace add \
+  OWNER/REPO@dist
+codex plugin add \
+  code-craft@code-craft
 ```
 
 Open Codex, enter `/hooks`, and review and approve the Code Craft hooks.
-Start a new session to load the working rules. After an update, review
-the hooks again.
+Start a new session. Review the hooks again after updates.
 
-### Oh My Pi
+### Oh My Pi (OMP)
 
 ```sh
-omp plugin install 'github:OWNER/REPO#dist'
+omp plugin install \
+github:OWNER/REPO#dist
 ```
 
-Start a new OMP session. OMP runs the extension with your user permissions.
-After a new release, run `omp plugin upgrade code-craft` and restart OMP.
+Run `omp plugin list` to confirm that `code-craft` is enabled, then start a
+new OMP session. OMP runs the extension with your user permissions.
+
+[Update, troubleshoot, or uninstall](https://github.com/OWNER/REPO/blob/main/docs/usage.md)
